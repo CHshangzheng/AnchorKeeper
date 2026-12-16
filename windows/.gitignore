@@ -1,0 +1,21 @@
+# Windows 驱动构建产物与签名材料（不入库）
+*.sys
+*.exe
+*.a
+*.lib
+*.o
+*.obj
+*.pdb
+*.exp
+*.ilk
+*.log
+*.tlog
+*.cer
+*.crt
+*.key
+*.pfx
+*.p12
+build/
+x64/
+Debug/
+Release/

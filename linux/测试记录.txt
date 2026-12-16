@@ -1,0 +1,104 @@
+﻿===== DATE =====
+2026-12-16 04:41:57 EST
+===== UNAME =====
+Linux kali 7.1.5+kali-amd64 #1 SMP PREEMPT_DYNAMIC Kali 7.1.5-1kali1 (2026-07-29) x86_64 GNU/Linux
+===== HEADERS BUILD =====
+/usr/src/linux-headers-7.1.5+kali-amd64
+===== MODINFO =====
+filename:       /home/kali/anchor/anchorlinux.ko
+version:        1.0
+description:    Protect one absolute path from unlink/rename/truncate/write/truncating-open via kretprobe on mainline security_* checkpoints
+license:        GPL
+vermagic:       7.1.5+kali-amd64 SMP preempt mod_unload 
+
+===== bash test.sh =====
+== 准备 ==
+warning: pahole version differs from the one used to build the kernel
+  The kernel was built with: 131
+  You are using:             132
+保护路径：/tmp/anchor_test.3ojEty/锚点.dat
+
+== 1. 拦截删除 / 改名 / 清空 / 写入 ==
+  [PASS] rm  受保护文件被拒
+  [PASS] rm 后文件仍在
+  [PASS] mv  受保护文件被拒
+  [PASS] dd  截断受保护文件被拒
+  [PASS] dd  直接写入被拒(notrunc)
+./test.sh: line 55: /tmp/anchor_test.3ojEty/锚点.dat: Operation not permitted
+  [PASS] echo 重定向写入被拒
+  [PASS] 内容未被篡改
+
+== 2. 不误伤（同路径名 elsewhere / 普通文件） ==
+  [PASS] rm  同名但不同路径的文件可删
+  [PASS] rm  普通文件可删
+
+== 3. 统计与日志 ==
+--- /proc/anchor_stat ---
+state: active
+protected_path: /tmp/anchor_test.3ojEty/锚点.dat
+deny_total: 5
+deny_unlink: 1
+deny_rename: 1
+deny_truncate: 0
+deny_write: 0
+deny_open: 3
+missed_unlink: 0
+missed_rename: 0
+missed_truncate: 0
+missed_write: 0
+missed_open: 0
+  [PASS] 拒绝计数 >= 4（实际 5）
+  [PASS] dmesg 有拒绝日志
+--- dmesg 最近拒绝 ---
+[ 1457.517453] anchorlinux: DENY open_write path=/tmp/anchor_test.tpUNqN/锚点.dat pid=9179 comm=bash
+[ 1518.332883] anchorlinux: DENY unlink path=/tmp/anchor_test.3ojEty/锚点.dat pid=9664 comm=rm
+[ 1518.335794] anchorlinux: DENY rename path=/tmp/anchor_test.3ojEty/锚点.dat pid=9665 comm=mv
+[ 1518.339993] anchorlinux: DENY open_write path=/tmp/anchor_test.3ojEty/锚点.dat pid=9666 comm=dd
+[ 1518.344504] anchorlinux: DENY open_write path=/tmp/anchor_test.3ojEty/锚点.dat pid=9668 comm=dd
+[ 1518.345123] anchorlinux: DENY open_write path=/tmp/anchor_test.3ojEty/锚点.dat pid=9456 comm=bash
+
+== 4. 卸载后恢复可删 ==
+  [PASS] rmmod 后受保护文件可删
+
+========================================
+结果：PASS=12  FAIL=0
+全部通过
+TEST_SH_RC=0
+
+===== 安装.sh / /proc / 卸载.sh 检查 =====
+make -C /lib/modules/7.1.5+kali-amd64/build M=/home/kali/anchor modules
+make[1]: Entering directory '/usr/src/linux-headers-7.1.5+kali-amd64'
+make[2]: Entering directory '/home/kali/anchor'
+warning: pahole version differs from the one used to build the kernel
+  The kernel was built with: 131
+  You are using:             132
+make[2]: Leaving directory '/home/kali/anchor'
+make[1]: Leaving directory '/usr/src/linux-headers-7.1.5+kali-amd64'
+已加载，保护路径：/tmp/anchor_inst.ZEeb4a/protect.dat
+state: active
+protected_path: /tmp/anchor_inst.ZEeb4a/protect.dat
+deny_total: 0
+deny_unlink: 0
+deny_rename: 0
+deny_truncate: 0
+deny_write: 0
+deny_open: 0
+missed_unlink: 0
+missed_rename: 0
+missed_truncate: 0
+missed_write: 0
+missed_open: 0
+--- cat /proc/anchor_path ---
+/tmp/anchor_inst.ZEeb4a/protect.dat
+--- rm 应被拒 ---
+RESULT: RM_DENIED_OK
+RESULT: FILE_STILL_EXISTS
+--- 运行时改 /proc/anchor_path ---
+write ok -> /tmp/another-path.dat
+restore  -> /tmp/anchor_inst.ZEeb4a/protect.dat
+--- uninstall.sh ---
+已卸载 anchorlinux，保护解除。
+RESULT: RM_AFTER_UNLOAD_OK
+--- lsmod ---
+anchorlinux not loaded (clean)
+===== END =====

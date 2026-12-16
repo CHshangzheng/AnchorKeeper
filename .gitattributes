@@ -1,0 +1,12 @@
+# 统一换行：Linux 侧源码/脚本必须 LF，Windows bat 用 CRLF
+* text=auto
+
+*.c   text eol=lf
+*.h   text eol=lf
+*.sh  text eol=lf
+Makefile text eol=lf
+*.md  text eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
