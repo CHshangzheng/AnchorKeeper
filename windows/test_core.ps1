@@ -1,4 +1,4 @@
-# test_core.ps1 — AnchorCore 自测脚本（VM 内管理员 PowerShell 运行）
+﻿# test_core.ps1 — AnchorCore 自测脚本（VM 内管理员 PowerShell 运行）
 # 验证点：
 #   A. 服务/过滤器挂载
 #   B. 全路径保护：目标目录 锚点.dat 的删除/改名/Remove-Item 必须被拒
