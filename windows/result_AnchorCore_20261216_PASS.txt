@@ -1,0 +1,132 @@
+=== AnchorCore minifilter test 2026-12-16 17:45:54 ===
+admin=True  work=C:\Users\ADMIN\anchortest
+downloaded: sys=19392B ctl=39921B
+锚点存在=True 内容=ANCHOR_CONTENT_12345
+NT 设备名(C:) = \Device\HarddiskVolume2
+ProtectedPath = \Device\HarddiskVolume2\Users\ADMIN\anchortest\锚点.dat
+  [rc=0] sc create AnchorCore type= filesys binPath= "C:\Users\ADMIN\anchortest\AnchorCore.sys" start= demand
+    [SC] CreateService 成功
+注册表已写: ProtectedPath=\Device\HarddiskVolume2\Users\ADMIN\anchortest\锚点.dat
+            Altitude=370000
+  [rc=0] sc start AnchorCore
+    SERVICE_NAME: AnchorCore
+    TYPE               : 2  FILE_SYSTEM_DRIVER
+    STATE              : 4  RUNNING
+    (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)
+    WIN32_EXIT_CODE    : 0  (0x0)
+    SERVICE_EXIT_CODE  : 0  (0x0)
+    CHECKPOINT         : 0x0
+    WAIT_HINT          : 0x0
+    PID                : 0
+    FLAGS              :
+  [rc=0] sc query AnchorCore
+    SERVICE_NAME: AnchorCore
+    TYPE               : 2  FILE_SYSTEM_DRIVER
+    STATE              : 4  RUNNING
+    (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)
+    WIN32_EXIT_CODE    : 0  (0x0)
+    SERVICE_EXIT_CODE  : 0  (0x0)
+    CHECKPOINT         : 0x0
+    WAIT_HINT          : 0x0
+  [PASS] 服务状态 RUNNING
+  [rc=0] fltmc filters
+    筛选器名称                      数字实例       高度          框架
+    ------------------------------  -------------  ------------  -----
+    bindflt                                 1       409800         0
+    AnchorCore                              5       370000         0
+    sysdiag                                 5       324600         0
+    storqosflt                              0       244000         0
+    wcifs                                   0       189900         0
+    CldFlt                                  0       180451         0
+    FileCrypt                               0       141100         0
+    luafv                                   1       135000         0
+    npsvctrig                               1        46000         0
+    Wof                                     3        40700         0
+    FileInfo                                5        40500         0
+  [PASS] fltmc filters 列出 AnchorCore
+  [rc=0] fltmc instances -f AnchorCore
+    AnchorCore 筛选器的实例:
+    卷名                              高度        实例名称       框架  VlStatus
+    -------------------------------------  ------------  ----------------------  -----  --------
+    \Device\Mup                               370000     AnchorCore Instance       0
+    C:                                        370000     AnchorCore Instance       0
+    370000     AnchorCore Instance       0
+    370000     AnchorCore Instance       0
+    D:                                        370000     AnchorCore Instance       0
+--- [1] del /f /q 锚点.dat（应被拒） ---
+  [rc=0] del /f /q "C:\Users\ADMIN\anchortest\锚点.dat"
+    C:\Users\ADMIN\anchortest\锚点.dat
+    拒绝访问。
+  (del 返回码 0，仅作记录；关键看文件是否还在)
+  [PASS] del 后锚点仍存在
+--- [2] ren 锚点.dat 锚点2.dat（应被拒） ---
+  [rc=1] ren "C:\Users\ADMIN\anchortest\锚点.dat" "锚点2.dat"
+    拒绝访问。
+  [PASS] ren 返回非0
+  [PASS] 原名仍在
+  [PASS] 新名不存在
+--- [3] Remove-Item 锚点.dat（应被拒） ---
+  Remove-Item 被拒: 对路径的访问被拒绝。
+  [PASS] Remove-Item 被拒
+  [PASS] Remove-Item 后锚点仍存在
+--- [4] 其他目录同名 锚点.dat / normal.txt（应可删） ---
+  [PASS] other\锚点.dat 可删（全路径匹配生效）
+  [PASS] normal.txt 可删
+--- [5] FileStream DeleteOnClose 打开锚点（应被拒） ---
+  被拒: 使用“6”个参数调用“.ctor”时发生异常:“对路径“C:\Users\ADMIN\anchortest\锚点.dat”的访问被拒绝。”
+  [PASS] DeleteOnClose 打开被拒
+  [PASS] DeleteOnClose 后锚点仍存在
+--- [6] anchorctl stats ---
+  [rc=0] "C:\Users\ADMIN\anchortest\anchorctl.exe" stats "C:\Users\ADMIN\anchortest\anc_stats.txt"
+    magic=0x414E4332 version=0x00020000
+    setinfo=30 create=907 deny=9 delete=6 docdeny=3 qfail=2 pathmode=1 lastlen=110
+    wrote C:\Users\ADMIN\anchortest\anc_stats.txt
+  [PASS] anchorctl 返回 0
+  [PASS] stats 行解析成功
+  parsed: setinfo=30 create=907 deny=9 delete=6 docdeny=3 qfail=2 pathmode=1
+  [PASS] pathmode=1（全路径模式）
+  [PASS] setinfo>=3
+  [PASS] deny>=3
+  [PASS] delete(删除/改名被拒)>=2
+  [PASS] docdeny>=1
+  [PASS] qfail 仅为少量(<=50)
+  anc_stats.txt => last=\Device\HarddiskVolume2\Users\ADMIN\anchortest\_out.txt
+deny=9
+  [PASS] last 记录了锚点目录下的完整 NT 路径
+  [PASS] 锚点内容完整
+--- [7] sc stop 后锚点应恢复可删 ---
+  [rc=0] sc stop AnchorCore
+    SERVICE_NAME: AnchorCore
+    TYPE               : 2  FILE_SYSTEM_DRIVER
+    STATE              : 1  STOPPED
+    WIN32_EXIT_CODE    : 0  (0x0)
+    SERVICE_EXIT_CODE  : 0  (0x0)
+    CHECKPOINT         : 0x0
+    WAIT_HINT          : 0x0
+  [rc=0] sc query AnchorCore
+    SERVICE_NAME: AnchorCore
+    TYPE               : 2  FILE_SYSTEM_DRIVER
+    STATE              : 1  STOPPED
+    WIN32_EXIT_CODE    : 0  (0x0)
+    SERVICE_EXIT_CODE  : 0  (0x0)
+    CHECKPOINT         : 0x0
+    WAIT_HINT          : 0x0
+  [rc=0] fltmc filters
+    筛选器名称                      数字实例       高度          框架
+    ------------------------------  -------------  ------------  -----
+    bindflt                                 1       409800         0
+    sysdiag                                 5       324600         0
+    storqosflt                              0       244000         0
+    wcifs                                   0       189900         0
+    CldFlt                                  0       180451         0
+    FileCrypt                               0       141100         0
+    luafv                                   1       135000         0
+    npsvctrig                               1        46000         0
+    Wof                                     3        40700         0
+    FileInfo                                5        40500         0
+  [PASS] 停止后锚点可删（卸载干净）
+  [rc=0] sc delete AnchorCore
+    [SC] DeleteService 成功
+PASSCOUNT=23 FAILCOUNT=0
+RESULT=PASS
+=== END ===
