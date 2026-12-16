@@ -4,6 +4,17 @@
 
 > 只保护注册表里配置的那一个文件，其他目录下的同名文件照常可删，不误伤。
 
+## 一键安装（推荐，零按键）
+
+仓库的 `windows/` 目录已经带了**编译并签名好的成品**（`AnchorCore_signed.sys`、`anchorctl.exe`、`leaf.crt`），不用自己编译：
+
+1. 打开仓库页 → 绿色 `Code` 按钮 → `Download ZIP`，解压；
+2. 进入 `windows` 文件夹，双击 **`一键安装AnchorCore.bat`**（自动提权、自动导入证书、自动开启测试签名、自动注册并启动，中途不需要按任何键）；
+3. 如果脚本提示“重启一次生效”，重启电脑即可，重启后驱动自动加载，无需再操作。
+
+默认保护 `C:\锚点.dat`；想保护别的文件：在管理员 PowerShell 里执行 `.\install_core.ps1 -Target D:\你要保护的文件.dat`。
+卸载：双击 **`一键卸载AnchorCore.bat`**。
+
 ## 实测状态
 
 在 Windows 10 19041 x64（测试模式）+ 火绒安全软件正在运行的 VirtualBox 虚拟机中，
@@ -41,6 +52,8 @@
 | `test_core.ps1` | 虚拟机内自测脚本（安装、6 类攻击、统计校验、卸载） |
 | `result_AnchorCore_20261216_PASS.txt` | 上述自测的完整日志 |
 | `build_core.bat` | 用 MSYS2 MinGW-w64 编译 `AnchorCore.sys` 的批处理 |
+| `一键安装AnchorCore.bat` / `install_core.ps1` | 一键安装（自动提权、导证书、开测试签名、写注册表、启动；无按键提示） |
+| `一键卸载AnchorCore.bat` / `uninstall_core.ps1` | 一键卸载（停服务、删服务、删驱动文件） |
 | `leaf.crt` / `leaf.key` | 测试用自签名证书（仅测试环境使用） |
 | `libntoskrnl.a` / `libfltmgr.a` | MinGW 链接用的内核/过滤器管理器导入库 |
 
