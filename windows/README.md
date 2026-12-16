@@ -1,78 +1,115 @@
-# AnchorFilter 内核级防删除驱动
+# AnchorCore — Windows 内核级文件保护 minifilter（锚点文件防删 / 防改名 / 防打开即删）
 
-一个运行在 Windows 内核（Ring0）的文件系统过滤驱动：**在 IRP 层直接拒绝**对名为
-`锚点.dat` 的文件的一切删除与改名操作。
+一个 Windows x64 **文件系统微过滤器（Minifilter）** 驱动：在 FltMgr 层拒绝针对**指定完整路径**文件的删除、改名，以及带 `FILE_DELETE_ON_CLOSE` 的“打开即删”。
 
-## 为什么比之前的方案强
+> 只保护注册表里配置的那一个文件，其他目录下的同名文件照常可删，不误伤。
 
-之前的方案（AnchorGuard）是**用户态后台进程**：靠一个服务进程独占持有文件句柄
-（`share=0`）来阻止删除。它有两个致命弱点，正是你遇到「被直接压制」的原因：
+## 实测状态
 
-1. **进程能被杀**：`taskkill /F /IM AnchorGuard.exe`（管理员）或任何带 SeDebugPrivilege
-   的工具都能秒杀守护进程，句柄一释放文件即可删除。
-2. **内核删除能绕过**：`PCKiller.sys` 这类工具用 `IO_IGNORE_SHARE_ACCESS_CHECK` +
-   `FileDispositionInformationEx`（POSIX 语义）在内核态删除，完全无视用户态 share 锁。
+在 Windows 10 19041 x64（测试模式）+ 火绒安全软件正在运行的 VirtualBox 虚拟机中，
+`test_core.ps1` 自测 **23 项检查全部 PASS（RESULT=PASS）**，日志见 `result_AnchorCore_20261216_PASS.txt`。
 
-本驱动直接挂在**文件系统卷设备栈顶部**，拦截所有文件删除/改名的必经之路
-`IRP_MJ_SET_INFORMATION`（disposition/rename 全部 6 种变体）和
-`IRP_MJ_CREATE` 的 `FILE_DELETE_ON_CLOSE`。**没有任何删除手段能绕过**——
-因为无论用户态还是内核态的删除，最终都要经过卷设备栈上的这个 IRP。
+| 测试 | 结果 |
+| --- | --- |
+| `del /f /q 锚点.dat` | “拒绝访问”，文件仍在 |
+| `ren 锚点.dat 锚点2.dat` | “拒绝访问”，原名仍在 |
+| PowerShell `Remove-Item` | 访问被拒绝，文件仍在 |
+| 另一目录下同名 `锚点.dat` / 普通 `normal.txt` | 可正常删除（证明只保护配置的完整路径） |
+| 以 `FILE_DELETE_ON_CLOSE` 方式打开（FileStream `DeleteOnClose`） | 访问被拒绝 |
+| `anchorctl stats` | `pathmode=1 deny=9 delete=6 docdeny=3 qfail=2`，与操作次数一致 |
+| `sc stop AnchorCore` 后再删 | 成功删除（卸载干净，无残留句柄） |
 
-而且驱动 `DriverUnload = NULL`，一旦加载就**无法热卸载**，保护持续到重启；
-服务以 `start= system` 注册，**开机自动保护**。
+## 核心功能
+
+- **全路径保护**：从注册表 `HKLM\SYSTEM\CurrentControlSet\Services\AnchorCore\Parameters\ProtectedPath`
+  读取 NT 设备路径（如 `\Device\HarddiskVolume2\Users\ADMIN\anchortest\锚点.dat`），
+  与 `FltGetFileNameInformation(FLT_FILE_NAME_NORMALIZED)` 返回的规范化全路径做大小写不敏感比较。
+  未配置该项时回退为“最终路径分量等于 `锚点.dat`”。
+- **拦截 `IRP_MJ_SET_INFORMATION`**：删除（disposition）与改名（rename）等全部拒绝（`STATUS_ACCESS_DENIED`）。
+- **拦截 `IRP_MJ_CREATE` 的 `FILE_DELETE_ON_CLOSE`**：打开即删的请求直接拒绝，不计入创建计数。
+- **统计查询接口**：控制设备 `\\.\AnchorCore`，`IOCTL_ANCORE_GET_STATS` 返回 `ANC_STATS`
+  （Magic `0x414E4332` / Version `0x00020000` / 各回调与拒绝计数 / 最近一次看到的完整路径）。
+- **可热卸载**：`sc stop AnchorCore` 即反注册并清理，无残留。
 
 ## 文件说明
 
 | 文件 | 作用 |
 | --- | --- |
-| `AnchorFilter_signed.sys` | 已签名（自签名）的内核驱动 |
-| `AnchorFilter.c` | 驱动源码（可自行审查） |
-| `启用测试签名.bat` | 一次性开启 test-signing（需重启） |
-| `安装保护.bat` | 安装驱动（管理员） |
-| `卸载保护.bat` | 卸载驱动（管理员） |
-| `test_anchor.ps1` | 删除抗性测试脚本（含 PCKiller 内核删除对抗） |
+| `AnchorCore.c` | 驱动源码（minifilter 回调 + 控制设备 + 注册表读取） |
+| `AnchorCore.sys` / `AnchorCore_signed.sys` | 编译产物 / 自签名后的驱动 |
+| `anchorctl.c` / `anchorctl.exe` | 用户态统计查询工具：`anchorctl stats [outfile]` |
+| `test_core.ps1` | 虚拟机内自测脚本（安装、6 类攻击、统计校验、卸载） |
+| `result_AnchorCore_20261216_PASS.txt` | 上述自测的完整日志 |
+| `build_core.bat` | 用 MSYS2 MinGW-w64 编译 `AnchorCore.sys` 的批处理 |
+| `leaf.crt` / `leaf.key` | 测试用自签名证书（仅测试环境使用） |
+| `libntoskrnl.a` / `libfltmgr.a` | MinGW 链接用的内核/过滤器管理器导入库 |
 
-## 安装（三步）
+## 环境要求
 
-> 前置条件：64 位 Windows；关闭/未启用安全启动（Secure Boot）——因为使用自签名驱动，
-> 必须用 test-signing 模式加载。
+- Windows 10/11 x64，**开启测试签名**（`bcdedit /set testsigning on`，重启），
+  并把 `leaf.crt` 导入“受信任的根证书颁发机构”和“受信任的发布者”
+- 构建：**MSYS2 UCRT64 的 `x86_64-w64-mingw32-gcc`** + `osslsigncode`
+  （不需要 Visual Studio、不需要 WDK）
 
-1. **开启测试签名**（一次性）：管理员运行 `启用测试签名.bat`，重启。
-2. **安装驱动**：管理员运行 `安装保护.bat`。
-3. **放置受保护文件**：在 U 盘（如 `F:\CH的Python\VaultKeeper\`）放一个名为
-   `锚点.dat` 的文件。**该文件现在无法被删除或改名**，直到重启并卸载驱动。
+## 构建
 
-> 保护规则：**任意盘符**上名字正好叫 `锚点.dat` 的文件都会被保护（大小写不敏感）。
+```bat
+set PATH=C:\msys64\ucrt64\bin;%PATH%
+x86_64-w64-mingw32-gcc -m64 -shared -nostdlib -Wl,--subsystem,native -Wl,--entry,DriverEntry ^
+  -Wl,--image-base,0x140000000 -Wl,--nxcompat -Wl,--dynamicbase ^
+  -D_WIN32_WINNT=0x0601 -DNTDDI_VERSION=0x06010000 -I C:/msys64/ucrt64/include/ddk ^
+  -o AnchorCore.sys AnchorCore.c libntoskrnl.a libfltmgr.a
+
+osslsigncode sign -certs leaf.crt -key leaf.key -n "AnchorCore" -in AnchorCore.sys -out AnchorCore_signed.sys
+x86_64-w64-mingw32-gcc -O2 -o anchorctl.exe anchorctl.c
+```
+
+## 安装（管理员 PowerShell / CMD）
+
+```cmd
+sc create AnchorCore type= filesys binPath= "C:\Users\ADMIN\anchortest\AnchorCore.sys" start= demand
+```
+
+注册表（`reg add` 或 PowerShell）：
+
+- `HKLM\SYSTEM\CurrentControlSet\Services\AnchorCore\Instances` → `DefaultInstance` = `AnchorCore Instance`
+- `HKLM\SYSTEM\CurrentControlSet\Services\AnchorCore\Instances\AnchorCore Instance`
+  → `Altitude`（REG_SZ）= `"370000"`（高于火绒 `sysdiag` 的 324600），`Flags`（DWORD）= 0
+- `HKLM\SYSTEM\CurrentControlSet\Services\AnchorCore\Parameters`
+  → `ProtectedPath`（REG_SZ）= 文件的 NT 设备路径
+
+NT 路径求法：`QueryDosDeviceW("C:")` 得到 `\Device\HarddiskVolumeN`，再把 `C:\Users\...\锚点.dat`
+去掉盘符接在后面；驱动启动时只读一次注册表。
+
+```cmd
+sc start AnchorCore
+fltmc filters
+fltmc instances -f AnchorCore
+```
 
 ## 卸载
 
-管理员运行 `卸载保护.bat`（需重启后彻底清除残留驱动文件）。
-
-## 验证
-
-在装有 PCKiller（内核删除工具）的测试环境运行：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\test_anchor.ps1
+```cmd
+sc stop AnchorCore
+sc delete AnchorCore
 ```
 
-脚本会依次验证：普通 `del`、改名 `ren`、强制 `del /f`、以及 **PCKiller 内核删除**，
-全部应被拦截，文件内容保持完整。
+## 实现要点（踩过的坑）
 
-## 技术要点
+- 结构体按 WDK/ReactOS 的真实 x64 布局手写（本机 MinGW 头文件里没有 `fltkernel.h`）：
+  `FLT_FILE_NAME_INFORMATION` 字段顺序为 `Name → Volume → Share → Extension → Stream → FinalComponent → ParentDir`；
+  `FLT_IO_PARAMETER_BLOCK` 中 `Parameters` 在 0x18，`Create.Options` 在 Iopb+0x20；
+  `FLT_PREOP_SUCCESS_NO_CALLBACK` 枚举值是 **1** 而不是 0。
+- `FltGetFileNameInformation` 只填 `Name`，`FinalComponent` 等要再调 `FltParseFileNameInformation` 才有——
+  旧版比较 FinalComponent 永远为空，导致“加载成功但保护完全无效”。
+- 规范化路径匹配前先截掉 `:` 起的流名后缀（如 `:$DATA`）。
 
-- 驱动挂载：`IoRegisterFsRegistrationChangeMountAware` 感知文件系统注册 +
-  盘符枚举（A–Z）`IoAttachDeviceToDeviceStackSafe` 挂接卷设备栈顶部 + 5 秒轮询线程
-  覆盖 U 盘拔出重插。
-- 拦截点：`IRP_MJ_SET_INFORMATION`（`FileDispositionInformation`、
-  `FileRenameInformation`、`FileDispositionInformationEx`、`FileRenameInformationEx`
-  及各自 BypassAccessCheck 变体）+ `IRP_MJ_CREATE` 的 `FILE_DELETE_ON_CLOSE`。
-- 匹配：仅比对最终路径分量 `锚点.dat`（`RtlEqualUnicodeString` 大小写不敏感）。
-- 构建：MinGW-w64 + DDK 头 + `libntoskrnl.a`，自签名证书（leaf.crt / leaf.key）。
+## 已知限制
 
-## 注意
+- 只拦“删除 / 改名 / 打开即删”，**不拦文件内容覆写**（`IRP_MJ_WRITE`、allocation/EOF 类 set-info 未拦）。
+- 依赖测试签名模式加载自签名驱动；未签名证书仅用于学习测试。
+- 本目录是 **Windows 版**；Linux 版（kretprobe 内核模块）见仓库里的 `linux/` 目录。
 
-- 需要 test-signing（自签名驱动的固有要求）。
-- 驱动保护到重启为止；卸载后重启即完全解除。
-- 保护的是「删除/改名」，不阻止对文件内容的覆写（如需防止内容被改写，可扩展拦截
-  `IRP_MJ_WRITE` / `IRP_MJ_SET_INFORMATION` 的 allocation/EOF 类）。
+## 免责声明
+
+本项目仅用于隔离测试环境下的 Windows 内核编程学习与研究。
