@@ -28,6 +28,7 @@ Windows STATUS_ACCESS_DENIED ≈ Linux -EPERM。
 
 详见 `windows/README.md`（构建、注册表、实测结果）。要点：
 
+- **一键安装（推荐，零按键）**：仓库 windows/ 已带编译并签名好的成品（`AnchorCore_signed.sys` / `anchorctl.exe` / `leaf.crt`）。下载 ZIP 解压 → 双击 `windows\一键安装AnchorCore.bat`，自动完成证书导入、测试签名、注册表、启动（默认保护 `C:\锚点.dat`，`-Target` 可改）。卸载双击 `windows\一键卸载AnchorCore.bat`。
 - 构建：MSYS2 UCRT64 的 `x86_64-w64-mingw32-gcc` + `osslsigncode` 自签，不需要 Visual Studio / WDK。
 - 加载：测试签名模式下 `sc create AnchorCore type= filesys binPath= "...\AnchorCore.sys" start= demand`，
   写 `Instances`（`DefaultInstance`、`Altitude=370000`）与 `Parameters\ProtectedPath`（NT 路径），`sc start AnchorCore`。
