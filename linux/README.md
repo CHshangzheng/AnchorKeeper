@@ -1,19 +1,58 @@
-# anchorlinux — Linux 锚点文件保护
+# anchorlinux — Linux 指定路径文件保护模块
 
-保护**单个绝对路径**不被删、改、移，对齐 Windows 版 AnchorMini。2026-12-16 在 Kali `7.1.5+kali-amd64` 实测 `测试.sh` **12/12 通过**（原始输出见 `测试记录.txt`）。
+> 仅可在本人所有或已获明确授权的隔离虚拟机中用于内核学习与防御性自测。加载内核模块可能导致系统崩溃或数据丢失，详见根目录 [DISCLAIMER.md](../DISCLAIMER.md)。
 
-**为何不用任务书的 security_add_hooks：** 它一直是 `void __init` 且未导出（6.8 在 `security/security.c`、7.1 在 `security/lsm_init.c`），.ko 无法调用；7.x 的 LSM 又改用 static call 表，旧 `security_hook_heads` 符号已不存在。
+`anchorlinux.ko` 是 AnchorKeeper 的 **Linux 主实现**，用于对单个绝对路径的删除、改名、截断和写入等常见操作返回拒绝。
 
-**做法：** 用 kretprobe 挂 5 个真实检查点，命中即在返回时改写为 `-EPERM`：
+## 环境要求
 
-- `security_path_unlink`：rm / unlinkat
-- `security_path_rename`：mv / renameat2（源和目标都查）
-- `security_path_truncate`：truncate / ftruncate
-- `security_file_permission`：已打开 fd 上的 write
-- `security_file_open`：以写 / 截断方式打开
+- Linux 内核头文件与当前运行内核版本匹配；
+- `gcc`、`make`；
+- 加载/卸载模块需要 root 权限；
+- 启用 Secure Boot 时，需要使用受支持的模块签名流程，或仅在隔离测试 VM 中调整测试策略。
 
-最后一个不能省：`dd`、shell `>` 带的 `O_TRUNC` 会**先清空文件再 write**，只拦 write 时内容已经丢失，必须在 open 阶段、截断落盘前拒绝。
+## 编译、测试与卸载
 
-只保护这一个绝对路径（建议 `readlink -f` 规范化），同名文件在别处照常可删。路径经模块参数 `protected_path=` 或写 `/proc/anchor_path` 下发，`/proc/anchor_stat` 查看拒绝计数与 nmissed 漏检，`rmmod` 即解除。局限：不防模块加载前已打开的可写 fd，也不防硬链接绕过（设计如此）。
+```bash
+# 编译并加载，TARGET 必须是绝对路径
+sudo ./安装.sh /absolute/path/锚点.dat
 
-**用法：** `sudo ./安装.sh /绝对/路径/锚点.dat` → `sudo ./测试.sh` → `sudo ./卸载.sh`。需安装与 `uname -r` 匹配的内核头文件、gcc、make；开启 Secure Boot 时需关闭或自行签名模块。
+# 执行验收测试
+sudo ./测试.sh
+
+# 卸载模块
+sudo ./卸载.sh
+```
+
+不传路径时，安装脚本默认使用当前目录下的 `锚点.dat`。也可以在加载后通过 proc 节点配置：
+
+```bash
+echo /absolute/path/锚点.dat | sudo tee /proc/anchor_path
+cat /proc/anchor_stat
+```
+
+## 实现方式
+
+模块通过 kretprobe 挂载以下检查点：
+
+- `security_path_unlink`；
+- `security_path_rename`；
+- `security_path_truncate`；
+- `security_file_permission`；
+- `security_file_open`。
+
+命中目标路径时，在函数返回阶段将返回值改写为 `-EPERM`。其中打开阶段检查用于在 `O_TRUNC` 截断实际落盘前拒绝写打开请求。
+
+## 实测状态
+
+2026-12-16 在 Kali GNU/Linux Rolling 2026.3、内核 `7.1.5+kali-amd64` 和匹配头文件环境中，`测试.sh` 为 **PASS=12 / FAIL=0**。原始输出见 `测试记录.txt`。
+
+该结果只代表上述测试内核与测试场景，不代表所有发行版、内核版本、文件系统或高并发场景均已验证。
+
+## 已知限制
+
+- 只匹配规范化后的单个绝对路径；
+- 不防御通过其他硬链接路径执行的操作；
+- 模块加载前已经打开的可写文件描述符不受打开检查覆盖；
+- 极高并发下 kretprobe 可能出现探测遗漏，`nmissed` 计数可通过 `/proc/anchor_stat` 查看；
+- `rmmod anchorlinux` 后保护解除，模块不提供开机持久化安装。
