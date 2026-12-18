@@ -6,16 +6,16 @@
 
 当前项目主实现为 [`../linux/`](../linux/)。
 
-## 目录内容
+## 当前保留内容
 
-本目录历史上包含以下类型的文件：
+最新 `main` 分支保留：
 
-- `AnchorCore.c`、`AnchorFilter.c`、`AnchorMini.c`：不同阶段的文件系统过滤驱动源码；
+- `AnchorCore.c`、`AnchorFilter.c`、`AnchorFilter_safe.c`、`AnchorMini.c`：不同阶段的文件系统过滤驱动源码；
 - `anchorctl.c`、`anchorstat.c`：用户态状态查询工具源码；
 - `test_core.ps1`、`test_anchor.ps1`：历史虚拟机测试脚本；
-- 编译产物、测试证书、导入库、安装/卸载脚本和测试日志等开发记录。
+- `build_core.bat`、旧版安装/卸载批处理、模块定义文件和历史测试日志。
 
-文件是否仍保留以仓库实际列表为准。历史二进制、证书、私钥和自动化脚本均不应被视为可信发布物；运行前必须自行审计并在隔离快照中验证。
+最新版本已移除 `.sys`、`.exe`、`.a`、测试证书/私钥，以及 AnchorCore 一键安装/卸载脚本和对应的 `install_core.ps1`、`uninstall_core.ps1`。这些文件仍可能存在于旧 Git 提交历史中。
 
 ## 研究边界
 
